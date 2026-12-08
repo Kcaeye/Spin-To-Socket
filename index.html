@@ -53,7 +53,9 @@ body{margin:0;background:var(--night);color:var(--fg);font-family:var(--body);fo
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--copper-hi);outline-offset:2px}
 
-#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none;opacity:0;transition:opacity .9s ease}
+#stage.ready{opacity:1}
+@media (prefers-reduced-motion:reduce){#stage{transition:none}}
 #stage.grabbing{cursor:grabbing}
 #stage.pointing{cursor:pointer}
 #stage.dragging-obj{cursor:grabbing}
@@ -395,10 +397,13 @@ function fail(){ $('#nogl').hidden=false; }
 if(!window.THREE){ fail(); $('#nogl p').textContent='The 3D library did not load. Check your connection and reload the page.'; return; }
 
 const canvas=$('#stage');
+// phones and tablets get lighter settings: they pay the most for shader compiles, shadow maps and fill rate
+const LITE=(window.matchMedia&&matchMedia('(pointer:coarse)').matches)||Math.min(screen.width,screen.height)<700;
+const TXS=LITE?256:512;
 let renderer;
 try{ renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'}); }
 catch(e){ fail(); return; }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,LITE?1.5:2));
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure=1.08;
@@ -406,7 +411,7 @@ renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.setClearColor(0x0b1115,1);
 
-const camera=new THREE.PerspectiveCamera(38,1,.1,900);
+const camera=new THREE.PerspectiveCamera(38,1,.4,900);
 
 /* ---------- environment for reflections ---------- */
 function buildEnv(){
@@ -621,7 +626,7 @@ class Plume{
 function stdLights(S,{key=0xffd9b8,keyI=1.7,keyPos=[-30,40,26],fill=0x8fb0d8,fillI=.55,hemiI=.5,shadow=40,mapSize=2048,target=[0,0,0]}={}){
   S.add(new THREE.HemisphereLight(0x9fb4cc,0x2a2219,hemiI));
   const d=new THREE.DirectionalLight(key,keyI);d.position.set(...keyPos);d.target.position.set(...target);S.add(d.target);
-  d.castShadow=true;d.shadow.mapSize.set(mapSize,mapSize);const c=d.shadow.camera;c.left=-shadow;c.right=shadow;c.top=shadow;c.bottom=-shadow;c.near=1;c.far=220;d.shadow.bias=-.0004;d.shadow.normalBias=.03;
+  d.castShadow=true;d.shadow.mapSize.set(LITE?Math.min(mapSize,1024):mapSize,LITE?Math.min(mapSize,1024):mapSize);const c=d.shadow.camera;c.left=-shadow;c.right=shadow;c.top=shadow;c.bottom=-shadow;c.near=1;c.far=220;d.shadow.bias=-.0004;d.shadow.normalBias=.03;
   S.add(d);S.userData.key=d;
   const f=new THREE.DirectionalLight(fill,fillI);f.position.set(30,18,-30);S.add(f);
   return d;
@@ -731,13 +736,13 @@ const TX={};
 function getTex(key,make){if(!TX[key])TX[key]=make();return TX[key];}
 
 /* concrete: blotchy grey, pour lines, rain streaks */
-function texConcrete(key,base='#8b8d89',dark='#5f625f',lines=6,streaks=60){return getTex(key,()=>{const W=512,H=512;const [c,g]=cnv(W,H);
+function texConcrete(key,base='#8b8d89',dark='#5f625f',lines=6,streaks=60){return getTex(key,()=>{const W=TXS,H=TXS;const [c,g]=cnv(W,H);
   paintNoise(g,W,H,fbm(W,H,[[4,.45],[12,.3],[40,.25]]),base,dark,14,1.4);
   for(let i=1;i<lines;i++){const y=Math.round(i*H/lines);g.fillStyle='rgba(30,30,28,.28)';g.fillRect(0,y,W,2);g.fillStyle='rgba(255,255,255,.07)';g.fillRect(0,y+2,W,1);}
   for(let i=0;i<streaks;i++){const x=trnd()*W,y=trnd()*H*.6,l=40+trnd()*200,w=1+trnd()*3;const gr=g.createLinearGradient(0,y,0,y+l);gr.addColorStop(0,'rgba(25,25,22,.0)');gr.addColorStop(.2,`rgba(25,25,22,${.08+trnd()*.14})`);gr.addColorStop(1,'rgba(25,25,22,0)');g.fillStyle=gr;g.fillRect(x,y,w,l);}
   const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,'rgba(20,20,18,.25)');gr.addColorStop(.06,'rgba(20,20,18,0)');gr.addColorStop(.9,'rgba(20,20,18,0)');gr.addColorStop(1,'rgba(20,20,18,.3)');g.fillStyle=gr;g.fillRect(0,0,W,H);
   return {map:toTex(c),bump:toTex(bumpFrom(c),1,1,false)};});}
-function texGround(){return getTex('ground',()=>{const W=512,H=512;const [c,g]=cnv(W,H);
+function texGround(){return getTex('ground',()=>{const W=TXS,H=TXS;const [c,g]=cnv(W,H);
   paintNoise(g,W,H,fbm(W,H,[[3,.4],[8,.3],[24,.2],[64,.1]]),'#2f3627','#3a3226',18,1.8);
   for(let i=0;i<2400;i++){g.fillStyle=trnd()<.5?'rgba(70,82,52,.35)':'rgba(20,24,16,.35)';g.fillRect(trnd()*W,trnd()*H,1,2+trnd()*3);}
   return {map:toTex(c,46,30),bump:toTex(bumpFrom(c),46,30,false)};});}
@@ -826,7 +831,7 @@ function vnoise3(x,y,z){const xi=Math.floor(x),yi=Math.floor(y),zi=Math.floor(z)
 function noise2(n,S,x,y){x=((x%S)+S)%S;y=((y%S)+S)%S;const x0=x|0,y0=y|0,x1=(x0+1)%S,y1=(y0+1)%S,fx=x-x0,fy=y-y0;return (n[y0*S+x0]*(1-fx)+n[y0*S+x1]*fx)*(1-fy)+(n[y1*S+x0]*(1-fx)+n[y1*S+x1]*fx)*fy;}
 
 /* painted sheet-steel panels: seams, fasteners, a little weather */
-function texPanel(key,col,cols=4,rows=3,o={}){return getTex('panel'+key,()=>{const W=512,H=512;const [c,g]=cnv(W,H);
+function texPanel(key,col,cols=4,rows=3,o={}){return getTex('panel'+key,()=>{const W=TXS,H=TXS;const [c,g]=cnv(W,H);
   paintNoise(g,W,H,fbm(W,H,[[3,.5],[10,.3],[40,.2]]),col,new THREE.Color(col).multiplyScalar(.8).getStyle(),7,1.1);
   for(let i=0;i<46;i++){const x=trnd()*W,y=trnd()*H*.7,l=30+trnd()*170;const gr=g.createLinearGradient(0,y,0,y+l);gr.addColorStop(0,'rgba(30,24,18,0)');gr.addColorStop(.15,`rgba(30,24,18,${.05+trnd()*.1})`);gr.addColorStop(1,'rgba(30,24,18,0)');g.fillStyle=gr;g.fillRect(x,y,1+trnd()*3,l);}
   const cw=W/cols,rh=H/rows;
@@ -1433,7 +1438,7 @@ function steamTurbine(parent){
   const rotor=new THREE.Group();g.add(rotor);
   const sh=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,5.7,16),MAT.steel);sh.rotation.z=PI/2;rotor.add(sh);
   for(let i=0;i<8;i++){const x=-2.15+i*.58,cr=lerp(.86,1.66,(x+2.4)/4.8)-.08;bladeRing(rotor,x,.36+i*.03,cr,22+i*3,.2,.55*(i%2?1:-1),MAT.alum);}
-  bearing(g,-2.66,0,0,-2.2);bearing(g,2.62,0,0,-2.2);
+  bearing(g,-2.66,0,0,-2.06);bearing(g,2.62,0,0,-2.06);
   return rotor;
 }
 function genUnit(parent){
@@ -1446,7 +1451,7 @@ function genUnit(parent){
   const n=new THREE.Mesh(new THREE.CylinderGeometry(.92,.92,3.5,32,1,false,0,PI),std({color:0xb2483a,metalness:.4,roughness:.45}));n.rotation.z=PI/2;rotor.add(n);
   const s=new THREE.Mesh(new THREE.CylinderGeometry(.92,.92,3.5,32,1,false,PI,PI),std({color:0x4f677a,metalness:.4,roughness:.45}));s.rotation.z=PI/2;rotor.add(s);
   [-1.2,0,1.2].forEach(x=>{const r=new THREE.Mesh(new THREE.CylinderGeometry(.95,.95,.18,32),MAT.copper);r.rotation.z=PI/2;r.position.x=x;rotor.add(r);});
-  [-1.6,1.6].forEach(x=>{rbox(.6,1.2,2.4,MAT.paintDark,x,-1.6,0,g,.07);rbox(.9,.14,2.9,MAT.darkSteel,x,-2.13,0,g,.03);});
+  [-1.6,1.6].forEach(x=>{rbox(.6,1.2,2.4,MAT.paintDark,x,-1.6,0,g,.07);rbox(.9,.16,2.9,MAT.darkSteel,x,-2.1,0,g,.03);});
   return {g,rotor};
 }
 // the terrain around the dam: a reservoir held between two banks, falling away to the plain downstream
@@ -1498,7 +1503,7 @@ PLANT.build=function(){
   gu.g.userData={click:()=>go(3),tip:'Generator · see how it works'};P.pick.push(gu.g);
   gs.userData={click:()=>go(4),tip:'Step-up transformer · open'};P.pick.push(gs);
   P.V={};
-  P.buildCoal();P.buildGas();P.buildNuclear();P.buildHydro();P.buildWind();P.buildSolar();
+  P.builders={coal:P.buildCoal,gas:P.buildGas,nuclear:P.buildNuclear,hydro:P.buildHydro,wind:P.buildWind,solar:P.buildSolar};
   P.cur=null;P.setVariant('coal');
 };
 PLANT.buildCoal=function(){
@@ -1791,8 +1796,16 @@ PLANT.buildSolar=function(){
   this.t2=tag(this,'Inverter: DC &rarr; AC',V3(3,2.9,0),{color:'#7ed39c'});
   this.V.solar=v;
 };
+// build a plant type the first time it is needed (or in the background), hidden unless it is the one on screen
+PLANT.ensureVariant=function(id){
+  const P=this;if(P.V[id])return P.V[id];
+  P.builders[id].call(P);const v=P.V[id];linearize(v.g);
+  if(id!==P.cur)v.g.visible=false;if(P.t2)P.t2.on=(P.cur==='solar');
+  if(typeof active!=='undefined'&&active===P)showTagsFor(P); // a label made while the plant is on screen needs showing
+  return v;
+};
 PLANT.setVariant=function(id){
-  const P=this;P.cur=id;
+  const P=this;P.ensureVariant(id);P.cur=id;
   for(const k in P.V)P.V[k].g.visible=(k===id);
   const v=P.V[id];P.turbo.visible=!v.noTurbo;
   P.t.gen.on=P.t.turb.on=!v.noTurbo;P.t.src.set(v.src);P.t.src.anchor=v.srcPos;
@@ -2218,7 +2231,7 @@ const CH=[
   enter(){const G=GRID;Object.values(G.t).forEach(L=>L.on=false);['plant','gsu','line','sub','feed','can','home'].forEach(k=>G.t[k].on=true);G.phTags.forEach(L=>L.on=false);G.freqK=1;G.setHeat(0);if(G.discN!==18){G.setDiscs(18);G.discN=18;}G.t.line.set('345 kV');}
 },
 { id:'plant',scene:'plant',stage:'Stage 1 · Power plant',short:'Plant',
-  view:()=>PLANT.V[state.plant].view,
+  view:()=>PLANT.ensureVariant(state.plant).view,
   eyebrow:'Where the motion comes from',title:'Every power plant is a way to spin a shaft',
   body:['A power plant’s real job is to turn a shaft. Burning coal or gas and splitting uranium all just make heat. The heat boils water into high-pressure steam that blasts through a turbine, the way wind spins a pinwheel. Dams use falling water. Wind turbines use wind.',
         'All of them end at the same machine, the <b>generator</b>, bolted to the end of the shaft. Pick a plant to see its version.'],
@@ -2641,7 +2654,7 @@ function drawRibbon(){
   Array.from(nodes.children).forEach((b,k)=>{b.style.left=xOf(k)+'px';b.setAttribute('aria-current',String(k+1===cur));});
   $('#mapBtn').setAttribute('aria-current',String(cur===0));
 }
-function go(i,{instant=false}={}){
+function go(i,{instant=false}={}){lastNav=performance.now();
   i=clamp(i,0,CH.length-1);if(i===cur)return;
   const prev=CH[cur];if(prev&&prev.leave)prev.leave();
   cur=i;const ch=CH[i];
@@ -2700,7 +2713,9 @@ function resize(){
 }
 addEventListener('resize',resize);
 let last=performance.now(),T=0;
+let frames=0;
 function frame(now){
+  if(frames<3&&++frames===3)canvas.classList.add('ready');
   const dt=clamp((now-last)/1000,0,.05);last=now;T+=dt;
   if(active){
     active.update(dt,T);updateRig(dt,!!(drag&&drag.type==='orbit'));followShadow(active.scene);
@@ -2711,15 +2726,50 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 /* ================= boot ================= */
+// Background warm-up. While you read the title screen, scenes are built and each part is drawn once into a
+// tiny off-screen target, so its shaders compile and its textures upload before you ever see it. The work is
+// split into small steps run only when the browser is idle, so the animation on screen stays smooth.
+let warmRT=null,lastNav=0;
+function drawOff(sc,part){
+  const culled=[];let flipped=false;
+  try{
+    if(part&&!part.visible){part.visible=true;flipped=true;}
+    sc.scene.traverse(o=>{if(o.frustumCulled){o.frustumCulled=false;culled.push(o);}});
+    warmRT=warmRT||new THREE.WebGLRenderTarget(16,16);
+    renderer.setRenderTarget(warmRT);renderer.render(sc.scene,camera);
+  }catch(e){console.error(e);}
+  finally{renderer.setRenderTarget(null);if(flipped)part.visible=false;culled.forEach(o=>o.frustumCulled=true);}
+}
+function warmSteps(sc){
+  const steps=[()=>drawOff(sc,null)],done=new Set(); // first: what is on screen when you arrive
+  if(sc===PLANT&&PLANT.builders)for(const k in PLANT.builders)steps.push(()=>{const v=PLANT.ensureVariant(k);done.add(v.g);if(!v.g.visible)Q.unshift(()=>drawOff(sc,v.g));});
+  steps.push(()=>{ // then every other hidden part, one draw each
+    const hidden=[];(function walk(o){if(!o.visible){if(!done.has(o))hidden.push(o);return;}o.children.forEach(walk);})(sc.scene);
+    Q.unshift(...hidden.map(o=>()=>drawOff(sc,o)),()=>{sc.warmed=true;});
+  });
+  return steps;
+}
+const Q=[];
+const idle=cb=>window.requestIdleCallback?requestIdleCallback(cb,{timeout:2000}):setTimeout(()=>cb({timeRemaining:()=>8}),60);
+function pump(dl){
+  if(cur>0&&performance.now()-lastNav<2500)return void setTimeout(()=>idle(pump),600); // let camera moves finish first
+  let n=0;
+  while(Q.length&&(n===0||(dl&&dl.timeRemaining()>10))){const f=Q.shift();try{f();}catch(e){console.error(e);}n++;}
+  if(Q.length)idle(pump);
+}
+function queueScene(id){
+  Q.push(()=>{const sc=SCENES[id];
+    if(!sc.built){sc.build();sc.built=true;linearize(sc.scene);if(sc!==active)sc.labels.forEach(L=>L.el.style.display='none');}
+    if(!sc.warmed)Q.unshift(...warmSteps(sc));});
+}
 function start(data){
   resize();
   const h=(location.hash||'').replace('#','');let i=CH.findIndex(c=>c.id===h);
   if(data&&typeof data.ch==='number')i=data.ch;if(data&&data.plant&&PLANTS[data.plant])state.plant=data.plant;
   go(i<0?0:i,{instant:true});
   requestAnimationFrame(frame);
-  const order=['plant','faraday','gen','xf','grid'];let k=0;
-  const warm=()=>{while(k<order.length&&SCENES[order[k]].built)k++;if(k>=order.length)return;const sc=SCENES[order[k]];try{sc.build();sc.built=true;linearize(sc.scene);sc.labels.forEach(L=>L.el.style.display='none');}catch(e){console.error(e);}k++;setTimeout(warm,350);};
-  setTimeout(warm,900);
+  ['plant','faraday','gen','xf','grid'].forEach(queueScene);
+  setTimeout(()=>idle(pump),600); // give the title screen a moment to settle first
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(drawRibbon);
 }
 try{window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({ch:cur,plant:state.plant}));}catch(e){}
